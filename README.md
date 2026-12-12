@@ -4,6 +4,8 @@ A single-file WebGL animation of a lily plant, rendered entirely using thousands
 
 Built with native HTML, CSS, JavaScript, and WebGL, without external libraries or a build process.
 
+**Live Demo:** [dharaneezh.github.io/Lily_flower](https://dharaneezh.github.io/Lily_flower/)
+
 ## Preview
 
 The following image illustrates the visual output of the project.
