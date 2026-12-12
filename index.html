@@ -5,19 +5,48 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lily Point-Lines</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden}
-  canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:system-ui,-apple-system,sans-serif;color:#eee}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  canvas.dragging{cursor:grabbing}
+  #hud{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;padding:8px 12px;border-radius:999px;background:rgba(14,14,18,.62);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.12);font-size:12px;letter-spacing:.02em;transition:opacity .5s ease;z-index:10;max-width:calc(100vw - 24px)}
+  #hud.idle{opacity:.22}
+  #hud:hover{opacity:1}
+  .pill{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#eaeaea;border-radius:999px;padding:4px 10px;font-size:11.5px;cursor:pointer;transition:background .2s,border-color .2s}
+  .pill:hover{background:rgba(255,255,255,.18)}
+  .pill.active{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.45);color:#fff}
+  .sep{width:1px;height:14px;background:rgba(255,255,255,.16)}
+  .hint{color:rgba(255,255,255,.6);font-size:11px;user-select:none}
+  .fallback{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#ccc}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="hud">
+  <span id="palettes"></span>
+  <span class="sep"></span>
+  <button class="pill" id="btn-regrow" title="New seed (R)">Regrow</button>
+  <button class="pill" id="btn-pause" title="Pause / Resume (Space)">Pause</button>
+  <button class="pill" id="btn-save" title="Save PNG (S)">Save PNG</button>
+  <span class="sep"></span>
+  <span class="hint" id="hud-hint">Drag: orbit · Scroll: zoom · 1-4: palette</span>
+</div>
 <script>
 
 const TAU = Math.PI * 2;
 const cv = document.getElementById('gl');
 const gl = cv.getContext('webgl', { antialias: true, alpha: false, preserveDrawingBuffer: true });
+if (!gl) {
+  document.getElementById('hud').style.display = 'none';
+  const msg = document.createElement('div');
+  msg.className = 'fallback';
+  msg.innerHTML = '<div><h2>WebGL Required</h2><p>Your browser or device does not support WebGL.</p></div>';
+  document.body.appendChild(msg);
+  throw new Error('WebGL unavailable');
+}
 
-let _s = 20261110;
+const DEFAULT_SEED = 20261110;
+let currentSeed = DEFAULT_SEED;
+let _s = currentSeed;
 function rand() { _s = (_s * 1664525 + 1013904223) >>> 0; return _s / 4294967296; }
 const rnd = (a, b) => a + rand() * (b - a);
 const clamp = (x, a = 0, b = 1) => x < a ? a : x > b ? b : x;
@@ -70,11 +99,50 @@ function petalSurface(o) {
   return { pos, width, inner };
 }
 
-const C = {
-  crimson: [0.82, 0.07, 0.27], pink: [0.95, 0.33, 0.52], pale: [1.0, 0.86, 0.91], deep: [0.46, 0.01, 0.14],
-  nectar: [0.90, 0.82, 0.22], backPink: [0.80, 0.42, 0.55], backGreen: [0.66, 0.70, 0.34],
-  wiltY: [0.88, 0.76, 0.26], wiltP: [0.74, 0.40, 0.50], leafD: [0.10, 0.26, 0.08], leafL: [0.32, 0.52, 0.18],
-};
+const PALETTES = [
+  {
+    id: 'crimson',
+    name: 'Crimson',
+    colors: {
+      crimson: [0.82, 0.07, 0.27], pink: [0.95, 0.33, 0.52], pale: [1.0, 0.86, 0.91], deep: [0.46, 0.01, 0.14],
+      nectar: [0.90, 0.82, 0.22], backPink: [0.80, 0.42, 0.55], backGreen: [0.66, 0.70, 0.34],
+      wiltY: [0.88, 0.76, 0.26], wiltP: [0.74, 0.40, 0.50], leafD: [0.10, 0.26, 0.08], leafL: [0.32, 0.52, 0.18],
+      hairBase: [0.97, 0.80, 0.86], hairTip: [1.0, 0.95, 0.96],
+    },
+  },
+  {
+    id: 'moonlight',
+    name: 'Moonlight',
+    colors: {
+      crimson: [0.16, 0.34, 0.82], pink: [0.46, 0.68, 0.98], pale: [0.90, 0.96, 1.0], deep: [0.04, 0.09, 0.36],
+      nectar: [0.62, 0.94, 0.96], backPink: [0.38, 0.52, 0.78], backGreen: [0.40, 0.60, 0.62],
+      wiltY: [0.62, 0.72, 0.86], wiltP: [0.42, 0.48, 0.68], leafD: [0.06, 0.20, 0.20], leafL: [0.18, 0.44, 0.40],
+      hairBase: [0.76, 0.88, 1.0], hairTip: [0.95, 0.98, 1.0],
+    },
+  },
+  {
+    id: 'sunset',
+    name: 'Sunset',
+    colors: {
+      crimson: [0.88, 0.24, 0.08], pink: [0.98, 0.58, 0.22], pale: [1.0, 0.92, 0.76], deep: [0.40, 0.05, 0.06],
+      nectar: [1.0, 0.88, 0.26], backPink: [0.84, 0.48, 0.34], backGreen: [0.64, 0.66, 0.28],
+      wiltY: [0.92, 0.72, 0.24], wiltP: [0.76, 0.42, 0.32], leafD: [0.12, 0.24, 0.07], leafL: [0.36, 0.50, 0.16],
+      hairBase: [1.0, 0.84, 0.66], hairTip: [1.0, 0.96, 0.88],
+    },
+  },
+  {
+    id: 'bioluminescent',
+    name: 'Bioluminescent',
+    colors: {
+      crimson: [0.48, 0.12, 0.86], pink: [0.18, 0.82, 0.94], pale: [0.88, 0.96, 1.0], deep: [0.16, 0.02, 0.34],
+      nectar: [0.98, 0.32, 0.78], backPink: [0.44, 0.28, 0.74], backGreen: [0.16, 0.54, 0.58],
+      wiltY: [0.56, 0.46, 0.82], wiltP: [0.34, 0.62, 0.78], leafD: [0.05, 0.16, 0.22], leafL: [0.14, 0.46, 0.52],
+      hairBase: [0.58, 0.90, 1.0], hairTip: [0.94, 0.88, 1.0],
+    },
+  },
+];
+let paletteIdx = 0;
+let C = PALETTES[paletteIdx].colors;
 
 function addPetal(fr, o, mode, nPts, nHair) {
   const S = petalSurface(o);
@@ -127,8 +195,8 @@ function addPetal(fr, o, mode, nPts, nHair) {
     d = norm([d[0] + rnd(-.45, .45), d[1] + rnd(-.45, .45), d[2] + rnd(-.45, .45)]);
     const len = o.L * rnd(0.025, 0.075) * (rand() < 0.08 ? 2.2 : 1) * (mode === 'leaf' ? 0.6 : 1);
     const W = fr.pt(P), V = fr.dir(d).map(x => x * len);
-    const base = mode === 'leaf' ? [0.45, 0.6, 0.3] : mode === 'wilt' ? [0.95, 0.88, 0.6] : [0.97, 0.8, 0.86];
-    const tip = mode === 'leaf' ? [0.7, 0.8, 0.55] : [1, 0.95, 0.96];
+    const base = mode === 'leaf' ? [0.45, 0.6, 0.3] : mode === 'wilt' ? [0.95, 0.88, 0.6] : C.hairBase;
+    const tip = mode === 'leaf' ? [0.7, 0.8, 0.55] : C.hairTip;
     const seed = rand();
     put(HAIR, W, base, V, seed, 0); put(HAIR, W, tip, V, seed, 1);
   }
@@ -288,8 +356,25 @@ gl.linkProgram(prog); gl.useProgram(prog);
 const loc = {}; for (const n of ['aPos', 'aCol', 'aVec', 'aSF']) loc[n] = gl.getAttribLocation(prog, n);
 const U = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uAlpha', 'uBias', 'uHair']) U[n] = gl.getUniformLocation(prog, n);
 
-function buf(arr) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW); return { b, n: arr.length / 11 }; }
+function buf(arr, existing) {
+  const b = existing ? existing.b : gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+  return { b, n: arr.length / 11 };
+}
 const B = { pts: buf(PTS), hair: buf(HAIR), conn: buf(CONN) };
+function rebuildScene(seed = currentSeed, nextPaletteIdx = paletteIdx) {
+  currentSeed = seed;
+  _s = seed;
+  paletteIdx = nextPaletteIdx;
+  C = PALETTES[paletteIdx].colors;
+  PTS.length = 0; HAIR.length = 0; CONN.length = 0; surfSamples.length = 0;
+  buildScene();
+  B.pts = buf(PTS, B.pts);
+  B.hair = buf(HAIR, B.hair);
+  B.conn = buf(CONN, B.conn);
+  updateHudState();
+}
 function bind(o) {
   gl.bindBuffer(gl.ARRAY_BUFFER, o.b); const S = 44;
   gl.enableVertexAttribArray(loc.aPos); gl.vertexAttribPointer(loc.aPos, 3, gl.FLOAT, false, S, 0);
@@ -307,14 +392,88 @@ function resize() {
 addEventListener('resize', resize); resize();
 
 const mouse = { x: 0, y: 0, tx: 0, ty: 0 };
-addEventListener('pointermove', e => { mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1; });
+const orbit = { x: 0, y: 0, tx: 0, ty: 0, dragging: false, lx: 0, ly: 0 };
+const zoom = { cur: 1, target: 1 };
 let paused = false, t = 0, last = performance.now();
-addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
+
+const hud = document.getElementById('hud');
+const palettesEl = document.getElementById('palettes');
+const hintEl = document.getElementById('hud-hint');
+const btnPause = document.getElementById('btn-pause');
+let idleTimer, hintTimer;
+function wakeHud(msg) {
+  hud.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => hud.classList.add('idle'), 3500);
+  if (msg) {
+    hintEl.textContent = msg;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => { hintEl.textContent = 'Drag: orbit · Scroll: zoom · 1-4: palette'; }, 2200);
+  }
+}
+function updateHudState() {
+  palettesEl.querySelectorAll('.pill').forEach((btn, idx) => btn.classList.toggle('active', idx === paletteIdx));
+  btnPause.textContent = paused ? 'Resume' : 'Pause';
+}
+PALETTES.forEach((p, idx) => {
+  const b = document.createElement('button');
+  b.className = 'pill' + (idx === paletteIdx ? ' active' : '');
+  b.textContent = `${idx + 1} ${p.name}`;
+  b.addEventListener('click', () => { rebuildScene(currentSeed, idx); wakeHud(`Palette: ${p.name}`); });
+  palettesEl.appendChild(b);
+});
+function togglePause() { paused = !paused; updateHudState(); wakeHud(paused ? 'Paused' : 'Resumed'); }
+function regrow() { const next = (Math.random() * 0xffffffff) >>> 0; rebuildScene(next, paletteIdx); wakeHud(`Seed #${next}`); }
+function savePng() {
+  const a = document.createElement('a');
+  a.download = `lily-${PALETTES[paletteIdx].id}-${currentSeed}.png`;
+  a.href = cv.toDataURL('image/png');
+  a.click();
+  wakeHud('Saved PNG');
+}
+document.getElementById('btn-regrow').addEventListener('click', regrow);
+document.getElementById('btn-pause').addEventListener('click', togglePause);
+document.getElementById('btn-save').addEventListener('click', savePng);
+wakeHud();
+
+cv.addEventListener('pointerdown', e => {
+  orbit.dragging = true; orbit.lx = e.clientX; orbit.ly = e.clientY;
+  cv.classList.add('dragging'); cv.setPointerCapture(e.pointerId); wakeHud();
+});
+cv.addEventListener('pointermove', e => {
+  mouse.tx = e.clientX / W * 2 - 1; mouse.ty = e.clientY / H * 2 - 1;
+  if (orbit.dragging) {
+    orbit.tx += (e.clientX - orbit.lx) / Math.max(W, 400) * 3.2;
+    orbit.ty = clamp(orbit.ty + (e.clientY - orbit.ly) / Math.max(H, 400) * 2.4, -1.2, 1.2);
+    orbit.lx = e.clientX; orbit.ly = e.clientY;
+  }
+});
+function endDrag() { orbit.dragging = false; cv.classList.remove('dragging'); }
+cv.addEventListener('pointerup', endDrag);
+cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoom.target = clamp(zoom.target * Math.exp(-e.deltaY * 0.001), 0.55, 2.5);
+  wakeHud();
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (e.key === ' ') { togglePause(); e.preventDefault(); }
+  else if (e.key === 'r' || e.key === 'R') regrow();
+  else if (e.key === 's' || e.key === 'S') savePng();
+  else if (e.key >= '1' && e.key <= '4') {
+    const idx = Number(e.key) - 1;
+    rebuildScene(currentSeed, idx);
+    wakeHud(`Palette: ${PALETTES[idx].name}`);
+  }
+});
 
 function frameLoop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt;
   mouse.x += (mouse.tx - mouse.x) * 0.05; mouse.y += (mouse.ty - mouse.y) * 0.05;
-  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16;
+  orbit.x += (orbit.tx - orbit.x) * 0.12; orbit.y += (orbit.ty - orbit.y) * 0.12;
+  zoom.cur += (zoom.target - zoom.cur) * 0.12;
+  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28 + orbit.x;
+  const ax = clamp(Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16 + orbit.y, -1.35, 1.35);
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
@@ -324,7 +483,7 @@ function frameLoop(now) {
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.uniformMatrix3fv(U.uR, false, R);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
-  gl.uniform1f(U.uF, Math.min(6 / 2.0, 6 * asp / 1.8));
+  gl.uniform1f(U.uF, Math.min(6 / 2.0, 6 * asp / 1.8) * zoom.cur);
   gl.uniform1f(U.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
   gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
 

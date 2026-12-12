@@ -4,6 +4,8 @@ A single-file WebGL animation of a lily plant, rendered entirely using thousands
 
 Built with native HTML, CSS, JavaScript, and WebGL, without external libraries or a build process.
 
+> **Live Demo:** Enable GitHub Pages (`Settings → Pages → Deploy from branch: main`) to host it at `https://dharaneezh.github.io/Lily_flower/`.
+
 ## Preview
 
 The following image illustrates the visual output of the project.
@@ -49,11 +51,15 @@ http://localhost:8000
 
 ## Controls
 
-| Input          | Effect                                     |
-| -------------- | ------------------------------------------ |
-| Move the mouse | Gently rotates the whole plant             |
-| Move a finger  | Rotates the plant on touch-enabled devices |
-| `Space`        | Pause / resume the animation               |
+| Input              | Effect                                              |
+| ------------------ | --------------------------------------------------- |
+| Move the mouse     | Gently tilts the whole plant                        |
+| Click & drag       | Smoothly orbits 360° around the plant (touch too)   |
+| Scroll wheel       | Zooms in and out                                    |
+| `1` – `4`          | Switch color palettes (Crimson, Moonlight, Sunset, Bioluminescent) |
+| `R`                | Regrow the plant with a new random seed             |
+| `S`                | Save a PNG snapshot of the current frame            |
+| `Space`            | Pause / resume the animation                        |
 
 ## Tweaking It
 
@@ -61,12 +67,12 @@ All settings and scene-generation logic are contained in `index.html`.
 
 | What                       | Where                                                                      |
 | -------------------------- | -------------------------------------------------------------------------- |
-| Randomized layout          | `_s` seed at the beginning of the script                                   |
+| Randomized layout          | `DEFAULT_SEED` at the beginning of the script (or press `R` to regrow)   |
 | Flower positions and sizes | `F` array inside `buildScene()`                                            |
 | Wilted flower              | `wilt` object inside `buildScene()`                                        |
 | Bud position and size      | `bud` object inside `buildScene()`                                         |
 | Leaf positions and sizes   | `addLeaf()` calls inside `buildScene()`                                    |
-| Color palette              | `C` object                                                                 |
+| Color palettes             | `PALETTES` array (Crimson, Moonlight, Sunset, Bioluminescent)              |
 | Petal shape and curvature  | `petalSurface()` and `petalOpts()`                                         |
 | Flower stamens and anthers | `addStamens()`                                                             |
 | Point density              | Point counts inside `addPetal()`, `addLeaf()`, `addBud()`, and `addStem()` |
